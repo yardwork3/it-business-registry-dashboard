@@ -179,10 +179,23 @@ def main() -> None:
                  sum(first_observed_entry) AS first_entries,
                  sum(repeat_entry) AS repeat_entries,
                  sum(switch_in) AS switch_in,
-                 sum(switch_out) AS switch_out,
+                 0::BIGINT AS switch_out,
                  0::BIGINT AS registry_exits
           FROM firm_month_events
           WHERE sector IN ('IT_CORE','CONTROL')
+          GROUP BY ALL
+        ), departures AS (
+          -- Date the transition in the destination month, but count it
+          -- against the prior IT state, including its slice dimensions.
+          SELECT dest.month_dt, prev.region, prev.region_code, prev.kind,
+                 prev.category, prev.sector, prev.industry,
+                 0::BIGINT AS stock, 0::BIGINT AS first_entries,
+                 0::BIGINT AS repeat_entries, 0::BIGINT AS switch_in,
+                 count(*) AS switch_out, 0::BIGINT AS registry_exits
+          FROM firm_month_events AS dest
+          JOIN firm_month_events AS prev
+            ON prev.tin=dest.tin AND prev.month_dt=dest.prev_month
+          WHERE dest.switch_out=1 AND prev.sector='IT_CORE'
           GROUP BY ALL
         ), exits AS (
           SELECT (month_dt+INTERVAL 1 MONTH)::DATE AS month_dt,
@@ -201,7 +214,7 @@ def main() -> None:
                sum(switch_in)::BIGINT AS switch_in,
                sum(switch_out)::BIGINT AS switch_out,
                sum(registry_exits)::BIGINT AS registry_exits
-        FROM (SELECT * FROM stock_flow UNION ALL SELECT * FROM exits)
+        FROM (SELECT * FROM stock_flow UNION ALL SELECT * FROM departures UNION ALL SELECT * FROM exits)
         GROUP BY ALL
     """)
 
